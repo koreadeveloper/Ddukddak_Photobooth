@@ -197,6 +197,10 @@ def _make_sheet(
     formatted_date = (capture_date or datetime.now().date()).strftime("%Y.%m.%d")
     center_y = PRINT_H - footer // 2
     custom_logo = load_brand_logo((PRINT_W // 2, 68))
+    if custom_logo is not None:
+        # Center the mark in the space between the photo border and the paper edge.
+        frame_bottom = coords[-1][1] + slot_h + 8
+        center_y = (frame_bottom + PRINT_H) // 2
     logos = [custom_logo] if custom_logo is not None else []
     if BRAND_LOGO_PATH is None:
         for path, logo_height in PRINT_LOGOS:
@@ -206,10 +210,11 @@ def _make_sheet(
                     logos.append(source.convert("RGBA").resize((width, logo_height), Image.LANCZOS))
     if logos:
         logo_gap = 16
+        date_gap = 48 if custom_logo is not None else 22
         date_width = draw.textlength(formatted_date, font=font)
         badge_width = sum(logo.width for logo in logos) + logo_gap * (len(logos) - 1) + 24
         badge_height = max(logo.height for logo in logos) + 12
-        badge_x = round((PRINT_W - badge_width - 22 - date_width) / 2)
+        badge_x = round((PRINT_W - badge_width - date_gap - date_width) / 2)
         badge_y = center_y - badge_height // 2
         draw.rounded_rectangle(
             (badge_x, badge_y, badge_x + badge_width, badge_y + badge_height),
@@ -220,7 +225,7 @@ def _make_sheet(
         for logo in logos:
             canvas.paste(logo, (logo_x, center_y - logo.height // 2), logo)
             logo_x += logo.width + logo_gap
-        draw.text((badge_x + badge_width + 22, center_y), formatted_date,
+        draw.text((badge_x + badge_width + date_gap, center_y), formatted_date,
                   fill=theme["text"], font=font, anchor="lm")
     else:
         draw.text((PRINT_W // 2, center_y), f"{PRINT_BRAND_TEXT}   {formatted_date}",

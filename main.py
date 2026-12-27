@@ -169,7 +169,8 @@ def fit_text(text, font, max_width: int | None):
 def draw_text(surface, text, font, color, x, y, anchor="topleft",
               shadow=False, shadow_color=(0, 0, 0), shadow_off=3,
               max_width: int | None = None):
-    text = fit_text(text, font, max_width)
+    # The bundled Jua font displays the middle dot as a missing glyph.
+    text = fit_text(str(text).replace("·", "/"), font, max_width)
     if shadow:
         s = font.render(text, True, shadow_color)
         r = s.get_rect(**{anchor: (x + shadow_off, y + shadow_off)})
@@ -307,12 +308,10 @@ class PhotoBooth:
 
         self.display = pygame.display.set_mode(display_size, flags)
         actual_w, actual_h = self.display.get_size()
-        if DISPLAY_AUTO_SIZE and (actual_w != SCREEN_W or actual_h != SCREEN_H):
-            log.info(
-                f"UI 해상도 자동 조정: configured={SCREEN_W}x{SCREEN_H}, "
-                f"actual={actual_w}x{actual_h}"
-            )
-            set_runtime_screen_size(actual_w, actual_h)
+        if DISPLAY_AUTO_SIZE:
+            # Keep the FHD design scale on QHD/4K while retaining the monitor's aspect ratio.
+            scale = max(1.0, min(actual_w / 1920, actual_h / 1080))
+            set_runtime_screen_size(round(actual_w / scale), round(actual_h / scale))
         self.screen = pygame.Surface((SCREEN_W, SCREEN_H)).convert()
         self._update_display_transform()
         pygame.display.set_caption(BRAND_NAME)
@@ -343,6 +342,20 @@ class PhotoBooth:
             scaled = pygame.transform.scale(self.screen, (self.ui_w, self.ui_h))
         self.display.blit(scaled, (self.ui_x, self.ui_y))
         pygame.display.flip()
+
+    def _wide_review_columns(self):
+        margin, gap = 56, 40
+        width = SCREEN_W - 2 * margin - 2 * gap
+        left_w = round(width * 0.34)
+        middle_w = round(width * 0.34)
+        right_w = width - left_w - middle_w
+        middle_x = margin + left_w + gap
+        right_x = middle_x + middle_w + gap
+        return (
+            pygame.Rect(margin, 120, left_w, SCREEN_H - 265),
+            pygame.Rect(middle_x, 120, middle_w, SCREEN_H - 265),
+            pygame.Rect(right_x, 120, right_w, SCREEN_H - 265),
+        )
 
     def _compact_review_layout(self):
         margin = max(24, int(SCREEN_W * 0.031))
@@ -564,7 +577,7 @@ class PhotoBooth:
             )
         else:
             self.btn_status = Button(
-                1540, 38, 270, 58, "운영 점검", (110, 110, 120), radius=18
+                SCREEN_W - 248, 30, 210, 58, "운영 점검", (110, 110, 120), radius=18
             )
         self._build_ai_buttons()
         self._build_id_buttons()
@@ -646,22 +659,27 @@ class PhotoBooth:
                                        C_WHITE, C_PINK, radius=12,
                                        border_color=C_PINK, border_width=2)
         else:
-            panel_x = 1240
+            _, middle, panel = self._wide_review_columns()
+            panel_x = panel.x
+            choice_gap = 16
+            choice_w = (panel.w - choice_gap) // 2
+            middle_button_w = min(420, middle.w)
+            middle_button_x = middle.centerx - middle_button_w // 2
             for i, (theme_id, theme) in enumerate(composer.FRAME_THEMES.items()):
-                x = panel_x + (i % 2) * 220
-                y = 170 + (i // 2) * 68
+                x = panel_x + (i % 2) * (choice_w + choice_gap)
+                y = 180 + (i // 2) * 68
                 self.review_frame_buttons.append(
-                    (theme_id, Button(x, y, 200, 52, theme["name"], (110, 110, 120), radius=16))
+                    (theme_id, Button(x, y, choice_w, 52, theme["name"], (110, 110, 120), radius=16))
                 )
             for i, (filter_id, meta) in enumerate(FILTERS.items()):
-                x = panel_x + (i % 2) * 220
-                y = 480 + (i // 2) * 64
+                x = panel_x + (i % 2) * (choice_w + choice_gap)
+                y = 492 + (i // 2) * 64
                 self.review_filter_buttons.append(
-                    (filter_id, Button(x, y, 200, 50, meta["name"], (110, 110, 120), radius=16))
+                    (filter_id, Button(x, y, choice_w, 50, meta["name"], (110, 110, 120), radius=16))
                 )
             self.review_orientation_buttons = [
-                ("portrait", Button(panel_x, 356, 200, 52, "세로", (110, 110, 120), radius=16)),
-                ("landscape", Button(panel_x + 220, 356, 200, 52, "가로", (110, 110, 120), radius=16)),
+                ("portrait", Button(panel_x, 368, choice_w, 52, "세로", (110, 110, 120), radius=16)),
+                ("landscape", Button(panel_x + choice_w + choice_gap, 368, choice_w, 52, "가로", (110, 110, 120), radius=16)),
             ]
 
             bw, bh, gap = 300, 80, 30
@@ -676,19 +694,19 @@ class PhotoBooth:
                                      C_WHITE, C_DARK, border_color=C_LGRAY, border_width=2)
             self.btn_print  = Button(bx + 3 * (bw + gap), by, bw, bh, "인쇄하기", C_PINK)
             self.btn_retake_selected = Button(
-                700, 660, 316, 64, "선택 컷 다시 찍기", C_WHITE, C_DARK, radius=18,
+                middle_button_x, 670, middle_button_w, 64, "선택 컷 다시 찍기", C_WHITE, C_DARK, radius=18,
                 border_color=C_LGRAY, border_width=2
             )
-            self.btn_copies_minus = Button(panel_x, 760, 70, 58, "-", C_WHITE, C_PINK,
+            self.btn_copies_minus = Button(panel_x, 800, 70, 58, "-", C_WHITE, C_PINK,
                                            radius=16, border_color=C_PINK, border_width=2)
-            self.btn_copies_plus = Button(panel_x + 370, 760, 70, 58, "+", C_WHITE, C_PINK,
+            self.btn_copies_plus = Button(panel.right - 70, 800, 70, 58, "+", C_WHITE, C_PINK,
                                           radius=16, border_color=C_PINK, border_width=2)
             self.btn_status_close = Button(
                 SCREEN_W // 2 - 165, SCREEN_H - 140, 330, 72, "돌아가기", C_BLUE, radius=20
             )
-            self.btn_ai_regen = Button(700, 744, 316, 64, "선택 컷 다시 변환", C_WHITE, C_PINK,
+            self.btn_ai_regen = Button(middle_button_x, 750, middle_button_w, 64, "선택 컷 다시 변환", C_WHITE, C_PINK,
                                        radius=18, border_color=C_PINK, border_width=2)
-            self.btn_ai_toggle = Button(700, 824, 316, 64, "원본/AI 전환", C_WHITE, C_DARK,
+            self.btn_ai_toggle = Button(middle_button_x, 830, middle_button_w, 64, "원본/AI 전환", C_WHITE, C_DARK,
                                         radius=18, border_color=C_LGRAY, border_width=2)
         self._audit_button_layout()
 
@@ -1096,7 +1114,7 @@ class PhotoBooth:
         self.btn_concept_confirm = Button(cx + gap // 2, nav_y, nav_w, nav_h, "이 콘셉트로 촬영",
                                           C_PINK, radius=radius)
 
-        consent_y = SCREEN_H - 100 if self.compact_ui else 880
+        consent_y = SCREEN_H - bh - (36 if self.compact_ui else 100)
         self.btn_consent_no = Button(cx - gap // 2 - bw, consent_y, bw, bh, "동의 안 함",
                                      C_WHITE, C_DARK, radius=radius,
                                      border_color=C_LGRAY, border_width=2)
@@ -1739,15 +1757,10 @@ class PhotoBooth:
             detail = " / ".join(c.name for c in concepts)
             self._draw_pill(detail, self.f_small if compact else self.f_medium,
                             C_PINK, cx, 92 if compact else 166)
-        if is_id:
-            w = min(1400, SCREEN_W - 80)
-            y = 124 if compact else 220
-            card = pygame.Rect((SCREEN_W - w) // 2, y, w,
-                               self.btn_id_primary.rect.top - 44 - y)
-        elif compact:
-            card = pygame.Rect(40, 124, SCREEN_W - 80, self.btn_consent_no.rect.y - 24 - 124)
-        else:
-            card = pygame.Rect(260, 220, 1400, 600)
+        card_w = min(1540, SCREEN_W - 80)
+        card_y = 124 if compact else 220
+        action_top = (self.btn_id_primary if is_id else self.btn_consent_no).rect.top
+        card = pygame.Rect(cx - card_w // 2, card_y, card_w, action_top - 38 - card_y)
         draw_card(self.screen, card, radius=18)
         lines = self._consent_lines()
         if is_id and self.id_count > 1:
@@ -1755,15 +1768,32 @@ class PhotoBooth:
             if self.id_items:
                 done = sum(item["status"] == "done" for item in self.id_items)
                 lines.append(f"앞선 참가자 변환 {done} / {len(self.id_items)}컷 완료")
-        step = min(110 if not compact else 70, (card.h - 40) // max(1, len(lines)))
-        y = card.y + 20 + step // 2 + (card.h - 40 - step * len(lines)) // 2
+        text_width = card.w - 80
+        body_font = self.f_small if compact else self.f_medium
+        paragraphs = []
         for line in lines:
-            font = self.f_medium
-            if font.size(line)[0] > card.w - 80:
-                font = self.f_small
-            draw_text(self.screen, f"· {line}", font, C_DARK, cx, y, anchor="center",
-                      max_width=card.w - 60)
-            y += step
+            rows, current = [], ""
+            for word in line.split():
+                candidate = f"{current} {word}".strip()
+                if current and body_font.size(candidate)[0] > text_width:
+                    rows.append(current)
+                    current = word
+                else:
+                    current = candidate
+            if current:
+                rows.append(current)
+            paragraphs.append(rows)
+        row_h = body_font.get_linesize() + 8
+        row_count = sum(len(rows) for rows in paragraphs)
+        paragraph_gap = min(32, max(8, (card.h - row_count * row_h) // max(1, len(paragraphs) + 1)))
+        text_h = row_count * row_h + max(0, len(paragraphs) - 1) * paragraph_gap
+        y = card.centery - text_h // 2 + row_h // 2
+        for rows in paragraphs:
+            for row in rows:
+                draw_text(self.screen, row, body_font, C_DARK, card.centerx, y,
+                          anchor="center", max_width=text_width)
+                y += row_h
+            y += paragraph_gap
         font = self.f_medium if compact else self.f_large
         if is_id:
             if self.id_notice:
@@ -2134,8 +2164,9 @@ class PhotoBooth:
             grid_y = layout["thumb_grid_y"]
         else:
             gap    = 16
-            grid_x = self.btn_retake_selected.rect.x
-            grid_y = 140
+            _, middle, _ = self._wide_review_columns()
+            grid_x = middle.centerx - (tw * 2 + gap) // 2
+            grid_y = middle.y + 58
         rects = []
         for i in range(PHOTO_COUNT):
             col = i % 2
@@ -2235,14 +2266,19 @@ class PhotoBooth:
             if self.capture_orientation == "portrait":
                 return layout["portrait_thumb_w"], layout["portrait_thumb_h"]
             return layout["thumb_w"], layout["thumb_h"]
+        _, middle, _ = self._wide_review_columns()
+        available_w = (middle.w - 32) // 2
         if self.capture_orientation == "portrait":
-            return 150, 220
-        return 230, 150
+            width = min(146, available_w)
+            return width, round(width * 1.45)
+        width = min(280, available_w)
+        return width, round(width * 0.68)
 
     def _print_preview_target_h(self) -> int:
         if self.compact_ui:
             return self._compact_review_layout()["preview_h"]
-        return 820
+        left, _, _ = self._wide_review_columns()
+        return min(left.h, left.w * composer.PRINT_H // composer.PRINT_W)
 
     def _refresh_processed_photos(self):
         if len(self.captured_source_bgr) == len(self.captured_raw_bgr):
@@ -2711,7 +2747,7 @@ class PhotoBooth:
             draw_text(self.screen, EVENT_TITLE or "오늘의 네컷", self.f_big, C_PINK,
                       SCREEN_W // 2, 42, anchor="center",
                       shadow=True, shadow_color=C_LPINK, shadow_off=3,
-                      max_width=820)
+                      max_width=min(820, 2 * (self.btn_status.rect.left - SCREEN_W // 2 - 16)))
             self._draw_idle_brand(92, self.f_medium, 840)
             self.btn_status.draw(self.screen, self.f_tiny)
 
@@ -2737,11 +2773,11 @@ class PhotoBooth:
             self._draw_idle_start_buttons()
             return
 
-        # FHD 15.6인치 모니터 기준 첫 화면: 제목, 실제 출력 크롭, 시작 버튼만 배치합니다.
+        title_width = min(1320, 2 * (self.btn_status.rect.left - SCREEN_W // 2 - 32))
         draw_text(self.screen, EVENT_TITLE or "오늘의 네컷", self.f_big, C_PINK,
                   SCREEN_W // 2, 72, anchor="center",
                   shadow=True, shadow_color=C_LPINK, shadow_off=4,
-                  max_width=1180)
+                  max_width=title_width)
         self._draw_idle_brand(158, self.f_large, 1280)
         self.btn_status.draw(self.screen, self.f_small)
 
@@ -2749,7 +2785,7 @@ class PhotoBooth:
         if frame is not None:
             frame = self._display_frame(frame)
             frame = self._preview_crop_frame(frame)
-            box_w, box_h = 820, min(680, self.btn_start_ai.rect.top - 238)
+            box_w, box_h = min(1450, SCREEN_W - 120), self.btn_start_ai.rect.top - 270
             prev = fit_bgr_to_surface(frame, box_w, box_h)
             pw, ph = prev.get_size()
             px = SCREEN_W // 2 - pw // 2
@@ -3070,13 +3106,11 @@ class PhotoBooth:
                   SCREEN_W // 2, 44, anchor="center", max_width=900)
 
         # ── 좌측: 최종 출력 미리보기 ──────────────────
-        preview_x = 80
-        preview_y = 110
+        left, middle, panel = self._wide_review_columns()
         if self.strip_surface:
-            self.screen.blit(self.strip_surface, (preview_x, preview_y))
+            self.screen.blit(self.strip_surface, self.strip_surface.get_rect(center=left.center))
         else:
-            cx = preview_x + 280
-            cy = SCREEN_H // 2 - 60
+            cx, cy = left.center
             dots = "." * (int(time.time() * 2.5) % 4)
             draw_text(self.screen, f"합성 중{dots}", self.f_medium, C_GRAY,
                       cx, cy, anchor="center", max_width=520)
@@ -3084,7 +3118,7 @@ class PhotoBooth:
         # ── 가운데: 4개 촬영 컷 ───────────────────────
         rects = self._review_thumb_rects()
         draw_text(self.screen, "촬영 컷", self.f_medium, C_DARK,
-                  rects[0].x, 96, anchor="topleft")
+                  middle.centerx, middle.y + 18, anchor="center")
 
         if self.thumb_surfaces:
             for i, surf in enumerate(self.thumb_surfaces[:4]):
@@ -3108,7 +3142,7 @@ class PhotoBooth:
                 draw_rrect(self.screen, border_color, rect, radius=12)
 
         draw_text(self.screen, "썸네일을 눌러 다시 찍을 컷을 고르세요.",
-                  self.f_tiny, C_GRAY, self.btn_retake_selected.rect.centerx, 626, anchor="center",
+                  self.f_tiny, C_GRAY, middle.centerx, self.btn_retake_selected.rect.top - 24, anchor="center",
                   max_width=390)
         self.btn_retake_selected.draw(self.screen, self.f_small)
         if self.session_mode == "ai":
@@ -3117,7 +3151,7 @@ class PhotoBooth:
 
         # ── 우측: 촬영 후 프레임/필터 선택 ─────────────
         panel_x = self.review_frame_buttons[0][1].rect.x
-        panel_center_x = panel_x + 220
+        panel_center_x = panel.centerx
         draw_text(self.screen, "프레임 다시 선택", self.f_medium, C_DARK,
                   panel_x, 126, anchor="topleft")
         self._draw_selected_button_group(
@@ -3129,8 +3163,11 @@ class PhotoBooth:
             left = max(0, AI_MAX_REGEN_PER_SESSION - self.ai_regen_count)
             draw_text(self.screen, "AI 변신", self.f_medium, C_DARK,
                       panel_x, 314, anchor="topleft")
-            draw_text(self.screen, f"{concept.name if concept else ''} · 다시 변환 {left}회 남음",
-                      self.f_small, C_PINK, panel_x, 370, anchor="topleft", max_width=440)
+            detail = f"다시 변환 {left}회 남음"
+            if concept:
+                detail = f"{concept.name} · {detail}"
+            draw_text(self.screen, detail, self.f_small, C_PINK,
+                      panel_x, 370, anchor="topleft", max_width=panel.w)
         else:
             draw_text(self.screen, "촬영 방향 다시 선택", self.f_medium, C_DARK,
                       panel_x, 314, anchor="topleft")
@@ -3148,15 +3185,15 @@ class PhotoBooth:
         if concept is not None:
             look_text = f"{concept.name} · {theme_name} 프레임 · {filter_name} 필터 · 2x2"
         draw_text(self.screen, look_text,
-                  self.f_small, C_GRAY, panel_center_x, 690, anchor="center",
-                  max_width=440)
+                  self.f_small, C_GRAY, panel_center_x, 704, anchor="center",
+                  max_width=panel.w)
 
         draw_text(self.screen, "인쇄 매수", self.f_medium, C_DARK,
-                  panel_x, 724, anchor="topleft")
+                  panel_x, 750, anchor="topleft")
         self.btn_copies_minus.draw(self.screen, self.f_large)
         self.btn_copies_plus.draw(self.screen, self.f_large)
         draw_text(self.screen, f"{self.print_copies} 장", self.f_large, C_DARK,
-                  panel_center_x, 790, anchor="center")
+                  panel_center_x, self.btn_copies_minus.rect.centery, anchor="center")
 
         # ── 하단 버튼 ──────────────────────────────────
         for btn in (self.btn_review_home, self.btn_retake, self.btn_qr, self.btn_print):
