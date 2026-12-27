@@ -8,6 +8,8 @@ import http.server
 import socketserver
 import re
 import urllib.parse
+import uuid
+from pathlib import Path
 import qrcode
 import numpy as np
 import logging
@@ -17,7 +19,7 @@ import booth_stats
 
 log = logging.getLogger(__name__)
 
-_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+_SHARE_ID_RE = re.compile(r"^qr-[a-f0-9]{32}$")
 
 
 def get_local_ip() -> str:
@@ -62,8 +64,8 @@ def get_local_ip() -> str:
 
 
 def _session_path(session_id: str):
-    sid = session_id.replace(".jpg", "")
-    if not _SESSION_ID_RE.fullmatch(sid):
+    sid = session_id.removesuffix(".jpg")
+    if not _SHARE_ID_RE.fullmatch(sid):
         return None, None
     return sid, cfg.PHOTOS_DIR / f"{sid}.jpg"
 
@@ -167,9 +169,9 @@ class _PhotoHandler(http.server.BaseHTTPRequestHandler):
 <body>
   <main>
     <h1>{safe_brand}</h1>
-    <p>아래 버튼을 누르면 네컷 사진 JPG 파일을 저장할 수 있습니다.</p>
+    <p>아래 버튼을 누르면 AI로 변환된 최종 네컷 JPG를 저장할 수 있습니다.</p>
     <img src="/photo/{safe_sid}.jpg" alt="네컷 사진 미리보기">
-    <a class="button" href="/download/{safe_sid}.jpg" download="{filename}">사진 다운로드</a>
+    <a class="button" href="/download/{safe_sid}.jpg" download="{filename}">AI 네컷 다운로드</a>
     <p class="hint">같은 Wi-Fi에서만 열립니다. 저장이 안 되면 사진을 길게 눌러 저장하세요.</p>
   </main>
 </body>
@@ -184,7 +186,11 @@ class _PhotoHandler(http.server.BaseHTTPRequestHandler):
         log.info(f"QR 모바일 페이지 열림: {sid}")
 
     def _send_jpeg(self, sid: str, path, attachment: bool):
-        data = path.read_bytes()
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            self.send_error(404)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "image/jpeg")
         self.send_header("Content-Length", str(len(data)))
@@ -237,6 +243,15 @@ class QRServer:
     def url_for(self, session_id: str) -> str:
         ip = get_local_ip()
         return f"http://{ip}:{cfg.QR_SERVER_PORT}/s/{session_id}"
+
+    def publish_final_photo(self, path: Path) -> str:
+        """Snapshot an approved result separately from the mutable print JPEG."""
+        share_id = f"qr-{uuid.uuid4().hex}"
+        snapshot = cfg.PHOTOS_DIR / f"{share_id}.jpg"
+        data = path.read_bytes()
+        with snapshot.open("xb") as file:
+            file.write(data)
+        return share_id
 
     def make_qr_surface(self, session_id: str):
         """(pygame.Surface, url_str) 반환"""

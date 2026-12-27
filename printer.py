@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """인쇄 모듈 - Canon SELPHY CP1500 (CUPS)"""
+import os
 import re
 import subprocess
 import logging
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import config as cfg
 
@@ -23,6 +25,52 @@ def _candidate_printer_names() -> list[str]:
         if name and name not in out:
             out.append(name)
     return out
+
+
+def _cp1500_usb_serials() -> set[str]:
+    serials = set()
+    for device in Path("/sys/bus/usb/devices").glob("*"):
+        try:
+            if (device / "idVendor").read_text().strip().lower() != "04a9":
+                continue
+            if (device / "idProduct").read_text().strip().lower() != "3302":
+                continue
+            serial = (device / "serial").read_text().strip()
+            if serial:
+                serials.add(serial)
+        except OSError:
+            continue
+    return serials
+
+
+def _discover_cp1500_queues() -> list[str]:
+    """Identify a USB CP1500 by its URI or device serial, regardless of queue label."""
+    result = subprocess.run(
+        ["lpstat", "-v"],
+        capture_output=True, text=True, timeout=5,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    if result.returncode != 0:
+        return []
+    serials = _cp1500_usb_serials()
+    queues = []
+    for line in result.stdout.splitlines():
+        match = re.fullmatch(r"device for ([^:]+):\s+(\S+)", line.strip())
+        if not match:
+            continue
+        name, uri = match.groups()
+        parts = urlsplit(uri)
+        if parts.scheme != "usb" and not re.fullmatch(r"gutenprint[0-9]+\+usb", parts.scheme):
+            continue
+        model = f"{parts.netloc}{unquote(parts.path)}".lower()
+        query = parse_qs(parts.query)
+        if (
+            re.search(r"(?<![a-z0-9])cp[ _-]?1500(?![a-z0-9])", model)
+            or "canon-cp1500" in query.get("backend", [])
+            or any(serial in serials for serial in query.get("serial", []))
+        ):
+            queues.append(name)
+    return queues
 
 
 def _extract_job_id(output: str, printer_name: str | None = None) -> str | None:
@@ -93,6 +141,12 @@ def resolve_printer_name() -> tuple[str | None, str]:
                 return printer_name, detail
             if not first_error:
                 first_error = detail
+        for printer_name in _discover_cp1500_queues():
+            if printer_name in _candidate_printer_names():
+                continue
+            ok, detail = _status_for_printer(printer_name)
+            if ok:
+                return printer_name, detail
         return None, first_error or "사용 가능한 CUPS 프린터를 찾을 수 없습니다"
     except FileNotFoundError:
         return None, "lpstat 명령을 찾을 수 없습니다. CUPS 설치가 필요합니다."

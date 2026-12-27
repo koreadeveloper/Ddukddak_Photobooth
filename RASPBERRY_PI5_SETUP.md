@@ -67,7 +67,7 @@ API 키는 Pi의 `.env`에 보관하세요. 프로그램은 인터넷을 통해 
 
 ## 5. CP1500을 USB 프린터로 등록
 
-프린터 전원을 켜고 케이블과 용지를 확인한 뒤 아래 명령을 실행합니다. `lpstat -v CP1500`에 `usb://Canon/SELPHY...`가 나오고 기존 대기열로 출력이 된다면 등록을 건너뛰세요.
+세종대 자동 설치를 사용했다면 CP1500 전원을 켜고 USB 데이터 케이블을 연결하세요. `lpstat -v CP1500`에 `gutenprint53+usb://`가 나오면 자동 등록이 완료된 상태입니다. 기존 수동 설치에서는 `usb://Canon/SELPHY...` 주소로 시험 출력이 된다면 아래의 대기열 등록을 건너뛰세요.
 
 ```bash
 sudo systemctl enable --now cups
@@ -118,7 +118,7 @@ venv/bin/python doctor.py
 
 - **AI 변신 네컷** · 복장 선택 → 네 컷 촬영 → 미리보기 → CP1500에서 종이 한 장 출력.
 - **키링용 AI 증명사진** · 한 명 촬영 → 사진 칸 선택 → 한 장 출력. 재단 표시 사이가 **34 × 49 mm**인지 자로 측정합니다.
-- **QR 저장** · 휴대폰을 같은 로컬 Wi-Fi에 연결하고 QR을 스캔해 JPG 다운로드를 확인합니다.
+- **QR 저장** · 네 컷 모두 AI 결과로 설정된 경우에만 사용할 수 있습니다. 휴대폰을 같은 로컬 Wi-Fi에 연결하고 QR을 스캔해 최종 네컷 JPG 다운로드를 확인합니다.
 
 RP-108 엽서 기준 출력물은 절취 후 **100 × 148 mm**입니다. 키링 모드는 배율을 유지하기 위해 300dpi PDF로 CUPS에 전송합니다. CUPS에서 접수됐다는 표시가 나오면 프린터에서 종이가 실제로 나왔는지도 확인하세요.
 
@@ -153,6 +153,58 @@ cp "$(xdg-user-dir DESKTOP)/포토부스 실행.desktop" ~/.config/autostart/pho
 
 자동 실행을 등록했다면 한 번 재로그인해 카메라 미리보기까지 뜨는지 확인합니다.
 
+## 세종대 현장 운영 순서
+
+### 출발 전 한 번
+
+인터넷이 연결된 Pi에서 실행합니다. CP1500 전용 드라이버가 없으면 처음 한 번 빌드하므로 `CP1500 드라이버 준비 완료` 또는 `CP1500 USB 대기열 등록 완료`와 `설치 완료!`가 나올 때까지 기다립니다.
+
+```bash
+cd ~/photobooth
+git pull --ff-only && bash install.sh --sejong
+```
+
+### 학교 도착 후
+
+1. Pi에 모니터를 micro-HDMI로 연결하고 모니터 입력을 맞춥니다. 웹캠과 마우스를 꽂은 뒤 Pi를 부팅하여 데스크톱에 로그인하고, AI 촬영에 쓸 Wi-Fi를 연결합니다.
+2. CP1500에 RP-108 용지와 잉크 카트리지를 넣고 자체 전원을 켭니다. Pi와 CP1500을 USB 데이터 케이블로 직접 연결합니다.
+3. 터미널에서 아래를 실행합니다. `04a9:3302`가 보이면 표시 이름이 Canon뿐이어도 CP1500입니다. `lpstat`에서 `CP1500`과 `gutenprint53+usb://` 주소를 확인합니다.
+
+```bash
+cd ~/photobooth
+lsusb -d 04a9:3302
+lpstat -v CP1500
+venv/bin/python doctor.py
+./run.sh
+```
+
+4. 첫 촬영 결과에서 인쇄 한 장을 요청해 종이가 나오는지 확인합니다. 키링 모드도 운영한다면 시험 인화물의 재단선 사이가 34 × 49 mm인지 확인합니다.
+
+### 멈춘 단계 확인
+
+| 출력 또는 증상 | 조치 |
+| --- | --- |
+| `lsusb -d 04a9:3302` 출력 없음 | CP1500 자체 전원과 프린터 연결용 USB-C 포트를 확인하고, USB 데이터 케이블을 다른 Pi USB 포트에 직접 꽂습니다. |
+| `CUPS inactive` | `sudo systemctl enable --now cups.service` 실행 후 자동 등록을 다시 요청합니다. |
+| USB는 잡히지만 `Invalid destination name` | 아래 자동 등록 명령을 실행하고 로그를 확인합니다. |
+| `photobooth-cp1500.service not found` | 출발 전 준비 명령을 실행해 드라이버와 자동 등록 서비스를 설치합니다. |
+| 대기열은 있지만 출력되지 않음 | 프린터 화면의 용지·잉크 오류를 먼저 해결하고 아래 CUPS 작업 목록과 로그를 봅니다. 작업이 남아 있으면 같은 사진을 다시 누르기 전에 그 작업 상태를 확인합니다. |
+| 카메라 또는 AI가 실패 | 앱을 닫고 `venv/bin/python doctor.py`를 실행합니다. 카메라 프레임이 실패하면 USB 웹캠을 다시 연결하고, AI가 실패하면 Wi-Fi와 MonoRouter 인증 결과를 확인합니다. |
+
+```bash
+sudo systemctl enable --now cups.service
+sudo systemctl start photobooth-cp1500.service
+lpstat -v CP1500
+sudo journalctl -u photobooth-cp1500.service -n 30 --no-pager
+```
+
+```bash
+lpstat -p CP1500
+lpstat -o CP1500
+sudo journalctl -u cups.service -n 40 --no-pager
+sudo tail -n 40 /var/log/cups/error_log
+```
+
 ## 현장에 맞게 조정하기
 
 | 조정할 항목 | 설정 |
@@ -162,7 +214,7 @@ cp "$(xdg-user-dir DESKTOP)/포토부스 실행.desktop" ~/.config/autostart/pho
 | 사진 보관 | 인화 파일과 키링 선택용 사진은 `photos/`에 저장됩니다. `PHOTOBOOTH_PHOTO_RETENTION_DAYS`, `PHOTOBOOTH_MAX_STORED_PHOTOS`, `PHOTOBOOTH_MIN_FREE_GB`로 정리 기준을 정합니다. |
 | AI 이미지 생성 점검 | `venv/bin/python doctor.py --ai-live`는 실제 변환 한 장을 요청하며 크레딧을 사용합니다. |
 
-세종대 Pi에서 CP1500 전원을 켜고 USB로 연결한 뒤 `bash install.sh --sejong`을 실행하세요. 저장된 키가 없으면 MonoRouter 키를 숨김 입력으로 받습니다. 세종대 로고와 행사명을 설정하고, 감지된 CP1500과 호환 드라이버로 CUPS 대기열을 등록합니다. 직접 편집하려면 저장소에 포함된 [세종대학교 공식 국문 시그니처](https://pr.sejong.ac.kr/news/promotion/basic-element.do)를 사용하도록 `.env`를 다음처럼 설정하세요. 경로는 프로젝트 폴더 기준이며 절대 경로도 사용할 수 있습니다.
+세종대 Pi에서 `bash install.sh --sejong`을 미리 실행하세요. 저장된 키가 없으면 MonoRouter 키를 숨김 입력으로 받습니다. 세종대 로고와 행사명을 설정하고, CP1500 전용 Gutenprint 드라이버가 없으면 소스에서 빌드합니다. 설치 후 CP1500을 켜고 USB 데이터 케이블로 연결하면 CUPS 대기열을 자동으로 등록합니다. `lpstat -v CP1500`에서 `gutenprint53+usb://` 주소를 확인하세요. 직접 편집하려면 저장소에 포함된 [세종대학교 공식 국문 시그니처](https://pr.sejong.ac.kr/news/promotion/basic-element.do)를 사용하도록 `.env`를 다음처럼 설정하세요. 경로는 프로젝트 폴더 기준이며 절대 경로도 사용할 수 있습니다.
 
 ```dotenv
 PHOTOBOOTH_BRAND_LOGO=assets/branding/sejong.png

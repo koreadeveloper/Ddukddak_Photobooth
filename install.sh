@@ -33,6 +33,7 @@ sudo apt-get install -y \
     fonts-nanum \
     cups \
     v4l-utils \
+    usbutils \
     libjpeg-dev \
     libpng-dev
 
@@ -67,22 +68,24 @@ echo "  ✓ photos/ assets/ 생성 완료"
 
 # ── CUPS 프린터 설정 안내 ────────────────────────
 echo "[5/5] CUPS 프린터 설정..."
-if ! sudo apt-get install -y printer-driver-gutenprint; then
+if [ "${1:-}" != "--sejong" ] && ! sudo apt-get install -y printer-driver-gutenprint; then
     echo "  ! Gutenprint를 설치하지 못했습니다. 포토부스 설치는 계속합니다."
     echo "  ! USB 인쇄 전에 CP1500용 드라이버와 대기열을 설정하세요."
 fi
 sudo systemctl enable --now cups 2>/dev/null || true
 sudo usermod -aG video,lpadmin "$USER" 2>/dev/null || true
-echo ""
-echo "  SELPHY CP1500을 USB로 연결한 뒤 아래 명령으로 프린터 추가:"
-echo ""
-echo "    sudo systemctl enable --now cups"
-echo "    lpinfo -v                  # USB URI 확인"
-echo "    lpstat -p                  # 프린터 목록 확인"
-echo "    # 또는 브라우저에서 http://localhost:631 접속"
-echo ""
-echo "  프린터 이름이 CP1500이 아니면 .env의 PHOTOBOOTH_PRINTER_NAME을 수정하세요."
-echo ""
+if [ "${1:-}" != "--sejong" ]; then
+    echo ""
+    echo "  SELPHY CP1500을 USB로 연결한 뒤 아래 명령으로 프린터 추가:"
+    echo ""
+    echo "    sudo systemctl enable --now cups"
+    echo "    lpinfo -v                  # USB URI 확인"
+    echo "    lpstat -p                  # 프린터 목록 확인"
+    echo "    # 또는 브라우저에서 http://localhost:631 접속"
+    echo ""
+    echo "  프린터 이름이 CP1500이 아니면 .env의 PHOTOBOOTH_PRINTER_NAME을 수정하세요."
+    echo ""
+fi
 
 ENV_TEMPLATE=".env.example"
 if [ ! -f "$ENV_TEMPLATE" ]; then
@@ -188,24 +191,7 @@ if updated != original:
 print("  ✓ 세종대학교 로고 및 행사명 설정 완료")
 PYTHON
 
-    cp1500_uri=$(sudo /usr/sbin/lpinfo -v |
-        awk 'tolower($2) ~ /^usb:\/\/canon\/selphy.*cp1500/ {print $2; exit}')
-    cups_drivers=$(sudo /usr/sbin/lpinfo -m) || cups_drivers=""
-    cp1500_driver=$(awk 'tolower($0) ~ /canon selphy cp1500/ {print $1; exit}' <<< "$cups_drivers")
-    if [ -z "$cp1500_driver" ]; then
-        cp1500_driver=$(awk 'tolower($0) ~ /canon selphy cp1300/ {print $1; exit}' <<< "$cups_drivers")
-    fi
-    if [ -z "$cp1500_uri" ]; then
-        echo "  ! CP1500이 감지되지 않았습니다. 전원과 USB 데이터 케이블을 확인한 뒤 같은 명령을 다시 실행하세요."
-    elif [ -z "$cp1500_driver" ]; then
-        echo "  ! 이 OS 저장소에서 CP1500용 Gutenprint 드라이버를 찾지 못했습니다. USB 인쇄를 설정하려면 호환 드라이버가 필요합니다."
-        echo "    Pi 설치 가이드의 검증 환경은 Raspberry Pi OS 64-bit Desktop (Bookworm)입니다."
-    elif sudo /usr/sbin/lpadmin -p CP1500 -E -v "$cp1500_uri" -m "$cp1500_driver"; then
-        lpstat -v CP1500
-        echo "  ✓ CP1500 USB 대기열 등록 완료"
-    else
-        echo "  ! CUPS가 CP1500 대기열을 등록하지 못했습니다."
-    fi
+    bash ./setup-cp1500.sh
 fi
 
 chmod +x run.sh

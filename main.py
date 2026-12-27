@@ -561,6 +561,8 @@ class PhotoBooth:
         self.thumb_surfaces = []
         self.qr_surface     = None
         self.qr_url         = ""
+        self.qr_share_id = None
+        self.strip_qr_eligible = False
         self._composing     = False
         self._print_thread  = None
         self._print_done    = False
@@ -728,6 +730,8 @@ class PhotoBooth:
         self.thumb_surfaces = []
         self.qr_surface     = None
         self.qr_url         = ""
+        self.qr_share_id = None
+        self.strip_qr_eligible = False
         self._composing     = False
         self._compose_generation += 1
         self._print_done    = False
@@ -2306,6 +2310,8 @@ class PhotoBooth:
         self.strip_path = None
         self.qr_surface = None
         self.qr_url = ""
+        self.qr_share_id = None
+        self.strip_qr_eligible = False
 
     def _recompose_current_session(self):
         if len(self.captured_raw_bgr) != PHOTO_COUNT or self._composing:
@@ -2364,6 +2370,8 @@ class PhotoBooth:
             self.strip_path = None
             self.qr_surface = None
             self.qr_url = ""
+            self.qr_share_id = None
+            self.strip_qr_eligible = False
             self._compose_generation += 1
             self.retake_index = None
             log.info(f"{idx + 1}번 컷 재촬영 완료")
@@ -2398,6 +2406,7 @@ class PhotoBooth:
         print_layout = self.selected_print_layout
         preview_height = self.id_preview_area.h if id_mode else self._print_preview_target_h()
         capture_date = self.capture_date
+        qr_eligible = self._qr_has_ai_results()
 
         def _work():
             try:
@@ -2424,6 +2433,7 @@ class PhotoBooth:
                 if generation == self._compose_generation:
                     self.strip_path = strip_path
                     self.strip_surface = strip_surface
+                    self.strip_qr_eligible = qr_eligible
                     if not self.session_counted:
                         booth_stats.increment("sessions")
                         self.session_counted = True
@@ -2494,10 +2504,21 @@ class PhotoBooth:
     # ─────────────────────────────────────────────────
     #  QR
     # ─────────────────────────────────────────────────
+    def _qr_has_ai_results(self) -> bool:
+        return (
+            self.session_mode == "ai"
+            and len(self.ai_results) == PHOTO_COUNT
+            and all(result is not None for result in self.ai_results)
+            and not any(self.ai_use_original)
+        )
+
     def _start_qr(self):
         if not self.strip_path or not self.strip_path.exists():
             log.error("스트립 파일 없음 - 합성 완료 전에 QR 요청됨")
             self._set_review_notice("사진 합성이 끝난 뒤 QR을 만들 수 있습니다.")
+            return
+        if not self.strip_qr_eligible or not self._qr_has_ai_results():
+            self._set_review_notice("QR은 네 컷이 모두 AI로 변환된 결과만 저장할 수 있어요.", 5.0)
             return
         if not self.qr_server.is_running:
             self.qr_server.start()
@@ -2505,7 +2526,14 @@ class PhotoBooth:
             log.error("QR 서버가 실행 중이 아니어서 QR 화면을 열 수 없습니다")
             self._set_review_notice("QR 서버를 시작하지 못했습니다. 운영 점검을 확인해 주세요.", 5.0)
             return
-        surf, url = self.qr_server.make_qr_surface(self.session_id)
+        try:
+            if self.qr_share_id is None:
+                self.qr_share_id = self.qr_server.publish_final_photo(self.strip_path)
+            surf, url = self.qr_server.make_qr_surface(self.qr_share_id)
+        except OSError:
+            log.exception("QR용 최종 이미지 저장 실패")
+            self._set_review_notice("QR 사진을 저장하지 못했습니다. 저장 공간을 확인하세요.", 5.0)
+            return
         self.qr_surface = surf
         self.qr_url     = url
         booth_stats.increment("qr_shown")
@@ -3069,7 +3097,8 @@ class PhotoBooth:
                   max_width=self.btn_copies_plus.rect.left - self.btn_copies_minus.rect.right - 12)
 
         self.btn_retake.set_style(C_WHITE, C_PINK, border_color=C_PINK, border_width=2)
-        self.btn_qr.set_style(C_WHITE, C_DARK, border_color=C_LGRAY, border_width=2)
+        self.btn_qr.set_style(C_WHITE, C_DARK if self.strip_qr_eligible and self._qr_has_ai_results() else C_GRAY,
+                              border_color=C_LGRAY, border_width=2)
         self.btn_print.set_style(C_PINK, C_WHITE, border_width=0)
         for btn in (self.btn_review_home, self.btn_retake, self.btn_qr, self.btn_print):
             btn.draw(self.screen, section_font)
@@ -3196,6 +3225,8 @@ class PhotoBooth:
                   panel_center_x, self.btn_copies_minus.rect.centery, anchor="center")
 
         # ── 하단 버튼 ──────────────────────────────────
+        self.btn_qr.set_style(C_WHITE, C_DARK if self.strip_qr_eligible and self._qr_has_ai_results() else C_GRAY,
+                              border_color=C_LGRAY, border_width=2)
         for btn in (self.btn_review_home, self.btn_retake, self.btn_qr, self.btn_print):
             btn.draw(self.screen, self.f_medium)
 
