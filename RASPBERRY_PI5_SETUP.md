@@ -40,7 +40,7 @@ bash install.sh
 sudo reboot
 ```
 
-설치 스크립트가 OpenCV, pygame, CUPS, Gutenprint와 Python 가상환경을 준비하고 `.env`를 만듭니다. 재부팅한 뒤 **같은 사용자**로 로그인하세요.
+설치 스크립트가 OpenCV, pygame, CUPS와 Python 가상환경을 준비하고 `.env`를 만듭니다. Gutenprint 설치에 실패하면 경고를 표시하고 앱 설치를 계속합니다. 이 경우 화면과 촬영을 먼저 점검하고 USB 인쇄 전에 프린터 드라이버를 별도로 설정하세요. 재부팅한 뒤 **같은 사용자**로 로그인하세요.
 
 ## 4. MonoRouter와 마우스 설정
 

@@ -32,7 +32,6 @@ sudo apt-get install -y \
     libsdl2-mixer-dev \
     fonts-nanum \
     cups \
-    printer-driver-gutenprint \
     v4l-utils \
     libjpeg-dev \
     libpng-dev
@@ -68,6 +67,10 @@ echo "  ✓ photos/ assets/ 생성 완료"
 
 # ── CUPS 프린터 설정 안내 ────────────────────────
 echo "[5/5] CUPS 프린터 설정..."
+if ! sudo apt-get install -y printer-driver-gutenprint; then
+    echo "  ! Gutenprint를 설치하지 못했습니다. 포토부스 설치는 계속합니다."
+    echo "  ! USB 인쇄 전에 CP1500용 드라이버와 대기열을 설정하세요."
+fi
 sudo systemctl enable --now cups 2>/dev/null || true
 sudo usermod -aG video,lpadmin "$USER" 2>/dev/null || true
 echo ""
