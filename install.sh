@@ -134,6 +134,43 @@ if [ -f .env ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?PHOTOBOOTH_MAX_PRI
 fi
 
 # ── 실행 권한 ────────────────────────────────────
+if [ "${1:-}" = "--sejong" ]; then
+    python3 - <<'PYTHON'
+import re
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+path = Path(".env")
+settings = {
+    "PHOTOBOOTH_BRAND_LOGO": "assets/branding/sejong.png",
+    "PHOTOBOOTH_BRAND_NAME": '"세종대학교 포토부스"',
+    "PHOTOBOOTH_EVENT_TITLE": '"세종대학교 포토부스"',
+    "PHOTOBOOTH_BOOTH_SUBTITLE": '"세종대학교 포토부스"',
+    "PHOTOBOOTH_FOOTER_TEXT": '"세종대학교"',
+    "PHOTOBOOTH_PRINT_BRAND_TEXT": '"세종대학교"',
+}
+original = path.read_text(encoding="utf-8")
+lines = original.splitlines()
+for key, value in settings.items():
+    pattern = re.compile(rf"^\s*(?:export\s+)?{key}\s*=")
+    replacement = f"{key}={value}"
+    if any(pattern.match(line) for line in lines):
+        lines = [replacement if pattern.match(line) else line for line in lines]
+    else:
+        lines.append(replacement)
+updated = "\n".join(lines) + "\n"
+if updated != original:
+    backup = path.with_name(f".env.sejong-backup.{datetime.now():%Y%m%d%H%M%S%f}")
+    shutil.copy2(path, backup)
+    temporary = backup.with_name(backup.name + ".tmp")
+    shutil.copy2(path, temporary)
+    temporary.write_text(updated, encoding="utf-8")
+    temporary.replace(path)
+print("  ✓ 세종대학교 로고 및 행사명 설정 완료")
+PYTHON
+fi
+
 chmod +x run.sh
 
 echo "================================================"
