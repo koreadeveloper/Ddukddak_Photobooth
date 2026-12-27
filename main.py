@@ -2499,7 +2499,7 @@ class PhotoBooth:
                 self._set_review_notice("인쇄에 실패했어요. 프린터를 확인한 뒤 다시 시도해 주세요.", 6.0)
             else:
                 self._set_state(St.REVIEW)
-                self._set_review_notice("인쇄에 실패했습니다. 프린터를 확인한 뒤 다시 시도하거나 QR을 사용하세요.", 6.0)
+                self._set_review_notice("인쇄에 실패했어요. 프린터와 인쇄 대기열을 확인해 주세요.", 6.0)
 
     # ─────────────────────────────────────────────────
     #  QR
