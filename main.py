@@ -435,6 +435,11 @@ class PhotoBooth:
         self._create_display()
         # The full-size controls use fixed positions sized for the FHD layout.
         self.compact_ui = SCREEN_W < 1840 or SCREEN_H < 1080
+        logo = composer.load_brand_logo((280, 36) if self.compact_ui else (440, 56))
+        self.brand_logo = (
+            pygame.image.frombytes(logo.tobytes(), logo.size, "RGBA").convert_alpha()
+            if logo is not None else None
+        )
         self.clock = pygame.time.Clock()
 
         # ── 폰트 ──────────────────────────────────────
@@ -2687,6 +2692,14 @@ class PhotoBooth:
                 btn.set_style(C_WHITE, C_DARK, border_color=C_LGRAY, border_width=2)
             btn.draw(self.screen, font or self.f_small)
 
+    def _draw_idle_brand(self, y, font, max_width):
+        if self.brand_logo is not None:
+            rect = self.brand_logo.get_rect(center=(SCREEN_W // 2, y))
+            self.screen.blit(self.brand_logo, rect)
+        else:
+            draw_text(self.screen, BOOTH_SUBTITLE or BRAND_NAME, font, C_DARK,
+                      SCREEN_W // 2, y, anchor="center", max_width=max_width)
+
     def _draw_idle(self, dt):
         self.screen.fill(C_BG)
 
@@ -2699,8 +2712,7 @@ class PhotoBooth:
                       SCREEN_W // 2, 42, anchor="center",
                       shadow=True, shadow_color=C_LPINK, shadow_off=3,
                       max_width=820)
-            draw_text(self.screen, BOOTH_SUBTITLE or BRAND_NAME, self.f_medium, C_DARK,
-                      SCREEN_W // 2, 92, anchor="center", max_width=840)
+            self._draw_idle_brand(92, self.f_medium, 840)
             self.btn_status.draw(self.screen, self.f_tiny)
 
             frame = self._camera_frame()
@@ -2730,8 +2742,7 @@ class PhotoBooth:
                   SCREEN_W // 2, 72, anchor="center",
                   shadow=True, shadow_color=C_LPINK, shadow_off=4,
                   max_width=1180)
-        draw_text(self.screen, BOOTH_SUBTITLE or BRAND_NAME, self.f_large, C_DARK,
-                  SCREEN_W // 2, 158, anchor="center", max_width=1280)
+        self._draw_idle_brand(158, self.f_large, 1280)
         self.btn_status.draw(self.screen, self.f_small)
 
         frame = self._camera_frame()

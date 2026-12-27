@@ -10,7 +10,9 @@ import cv2
 import numpy as np
 import logging
 
-from config import ASSETS_DIR, PHOTOS_DIR, FONT_CANDIDATES, PRINT_BRAND_TEXT, PRINT_MARK_TEXT
+from config import (
+    ASSETS_DIR, BRAND_LOGO_PATH, PHOTOS_DIR, FONT_CANDIDATES, PRINT_BRAND_TEXT, PRINT_MARK_TEXT,
+)
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +59,19 @@ PRINT_LOGOS = (
     (ASSETS_DIR / "branding" / "jungnang-youth-center.jpg", 45),
     (ASSETS_DIR / "branding" / "ddukddak-workshop.png", 68),
 )
+
+
+def load_brand_logo(max_size: tuple[int, int]) -> Image.Image | None:
+    if BRAND_LOGO_PATH is None:
+        return None
+    try:
+        with Image.open(BRAND_LOGO_PATH) as source:
+            logo = source.convert("RGBA")
+            logo.thumbnail(max_size, Image.LANCZOS)
+            return logo
+    except (OSError, ValueError) as exc:
+        log.warning("로고를 불러오지 못했습니다: %s (%s)", BRAND_LOGO_PATH, exc)
+        return None
 
 
 def get_frame_theme(theme_id: str | None) -> dict:
@@ -181,12 +196,14 @@ def _make_sheet(
     font = _pil_font(30)
     formatted_date = (capture_date or datetime.now().date()).strftime("%Y.%m.%d")
     center_y = PRINT_H - footer // 2
-    logos = []
-    for path, logo_height in PRINT_LOGOS:
-        if path.is_file():
-            with Image.open(path) as source:
-                width = round(source.width * logo_height / source.height)
-                logos.append(source.convert("RGBA").resize((width, logo_height), Image.LANCZOS))
+    custom_logo = load_brand_logo((PRINT_W // 2, 68))
+    logos = [custom_logo] if custom_logo is not None else []
+    if BRAND_LOGO_PATH is None:
+        for path, logo_height in PRINT_LOGOS:
+            if path.is_file():
+                with Image.open(path) as source:
+                    width = round(source.width * logo_height / source.height)
+                    logos.append(source.convert("RGBA").resize((width, logo_height), Image.LANCZOS))
     if logos:
         logo_gap = 16
         date_width = draw.textlength(formatted_date, font=font)
@@ -245,6 +262,13 @@ def _make_id_sheet(photos: list[np.ndarray]) -> Image.Image:
                           fill="#888888", width=2)
                 draw.line((edge_x, edge_y + dy * 6, edge_x, edge_y + dy * 20),
                           fill="#888888", width=2)
+    # 하단 여백에 로고를 배치해 사진과 재단선의 크기를 유지합니다.
+    logo = load_brand_logo((PRINT_W // 2, 68))
+    if logo is not None:
+        bottom_margin_top = PRINT_H - top
+        logo_x = (PRINT_W - logo.width) // 2
+        logo_y = bottom_margin_top + (top - logo.height) // 2
+        sheet.paste(logo, (logo_x, logo_y), logo)
     return sheet
 
 

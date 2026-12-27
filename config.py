@@ -99,6 +99,8 @@ def _env_text(name: str, default: str) -> str:
 
 # ─── 브랜딩/행사명 ────────────────────────────────────
 BRAND_NAME = _env_text("PHOTOBOOTH_BRAND_NAME", "뚝딱이 창의공작소 포토부스")
+_brand_logo = _env_text("PHOTOBOOTH_BRAND_LOGO", "")
+BRAND_LOGO_PATH = BASE_DIR / _brand_logo if _brand_logo else None
 EVENT_TITLE = _env_text("PHOTOBOOTH_EVENT_TITLE", "오늘의 네컷")
 BOOTH_SUBTITLE = _env_text("PHOTOBOOTH_BOOTH_SUBTITLE", "뚝딱이 창의공작소 포토부스")
 FOOTER_TEXT = _env_text("PHOTOBOOTH_FOOTER_TEXT", "뚝딱이 창의공작소 포토부스")

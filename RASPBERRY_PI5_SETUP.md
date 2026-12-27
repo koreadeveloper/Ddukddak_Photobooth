@@ -162,6 +162,19 @@ cp "$(xdg-user-dir DESKTOP)/포토부스 실행.desktop" ~/.config/autostart/pho
 | 사진 보관 | 인화 파일과 키링 선택용 사진은 `photos/`에 저장됩니다. `PHOTOBOOTH_PHOTO_RETENTION_DAYS`, `PHOTOBOOTH_MAX_STORED_PHOTOS`, `PHOTOBOOTH_MIN_FREE_GB`로 정리 기준을 정합니다. |
 | AI 이미지 생성 점검 | `venv/bin/python doctor.py --ai-live`는 실제 변환 한 장을 요청하며 크레딧을 사용합니다. |
 
+세종대 행사에서는 사용할 로고 PNG를 Pi의 `~/photobooth/assets/branding/sejong.png`에 복사하고 `.env`를 다음처럼 설정하세요. 경로는 프로젝트 폴더 기준이며 절대 경로도 사용할 수 있습니다.
+
+```dotenv
+PHOTOBOOTH_BRAND_LOGO=assets/branding/sejong.png
+PHOTOBOOTH_BRAND_NAME="세종대학교 포토부스"
+PHOTOBOOTH_EVENT_TITLE="세종대학교 포토부스"
+PHOTOBOOTH_BOOTH_SUBTITLE="세종대학교 포토부스"
+PHOTOBOOTH_FOOTER_TEXT="세종대학교"
+PHOTOBOOTH_PRINT_BRAND_TEXT="세종대학교"
+```
+
+로고는 홈 화면 제목 아래와 네컷·키링용 인화물 하단에 표시됩니다. 기본 뚝딱이 버전에서는 `PHOTOBOOTH_BRAND_LOGO`를 비워 둡니다.
+
 설정을 저장한 뒤 앱을 다시 실행합니다. 전체 항목은 [설정 예시](.env.example)를 참고하세요.
 
 ## 문제 해결
