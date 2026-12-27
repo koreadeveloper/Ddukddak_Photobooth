@@ -31,7 +31,6 @@ import config as cfg
 from config import *
 from camera import Camera, MockCamera
 import composer
-from qr_share import QRServer, get_local_ip
 import printer
 from effects import FILTERS, apply_filter
 import booth_stats
@@ -77,7 +76,6 @@ class St:
     AI_PROCESSING = "ai_processing"
     REVIEW    = "review"
     PRINTING  = "printing"
-    QR_SHOW   = "qr_show"
     STATUS    = "status"
 
 
@@ -401,7 +399,7 @@ class PhotoBooth:
         filter_gap = 10
         filter_w = (inner_w - filter_gap * 4) // 5
         action_gap = 30
-        action_w = (SCREEN_W - margin * 2 - action_gap * 3) // 4
+        action_w = (SCREEN_W - margin * 2 - action_gap * 2) // 3
         action_x = margin
 
         return {
@@ -490,10 +488,6 @@ class PhotoBooth:
             if sample.is_file():
                 self.id_demo_frame = cv2.imread(str(sample))
 
-        # ── QR 서버 ───────────────────────────────────
-        self.qr_server = QRServer()
-        self.qr_server.start()
-
         # ── 세션 데이터 ───────────────────────────────
         self.capture_orientation = (
             CAPTURE_ORIENTATION if CAPTURE_ORIENTATION in {"portrait", "landscape"}
@@ -559,10 +553,6 @@ class PhotoBooth:
         # ── REVIEW 상태 변수 ──────────────────────────
         self.strip_surface  = None
         self.thumb_surfaces = []
-        self.qr_surface     = None
-        self.qr_url         = ""
-        self.qr_share_id = None
-        self.strip_qr_eligible = False
         self._composing     = False
         self._print_thread  = None
         self._print_done    = False
@@ -631,10 +621,7 @@ class PhotoBooth:
             self.btn_retake = Button(bx + bw + gap, by, bw, bh, "다시 찍기",
                                      C_WHITE, C_PINK, radius=18,
                                      border_color=C_PINK, border_width=2)
-            self.btn_qr     = Button(bx + 2 * (bw + gap), by, bw, bh, "QR 저장",
-                                     C_WHITE, C_DARK, radius=18,
-                                     border_color=C_LGRAY, border_width=2)
-            self.btn_print  = Button(bx + 3 * (bw + gap), by, bw, bh, "인쇄하기", C_PINK, radius=18)
+            self.btn_print  = Button(bx + 2 * (bw + gap), by, bw, bh, "인쇄하기", C_PINK, radius=18)
             self.btn_retake_selected = Button(
                 layout["retake_x"], layout["retake_y"], layout["retake_w"], int(42 * v),
                 "선택 컷 다시 찍기", C_WHITE, C_DARK, radius=14,
@@ -685,16 +672,14 @@ class PhotoBooth:
             ]
 
             bw, bh, gap = 300, 80, 30
-            total = 4 * bw + 3 * gap
+            total = 3 * bw + 2 * gap
             bx = (SCREEN_W - total) // 2
             by = SCREEN_H - 115
             self.btn_review_home = Button(bx, by, bw, bh, "처음으로",
                                           C_WHITE, C_DARK, border_color=C_LGRAY, border_width=2)
             self.btn_retake = Button(bx + bw + gap, by, bw, bh, "다시 찍기",
                                      C_WHITE, C_PINK, border_color=C_PINK, border_width=2)
-            self.btn_qr     = Button(bx + 2 * (bw + gap), by, bw, bh, "QR 저장",
-                                     C_WHITE, C_DARK, border_color=C_LGRAY, border_width=2)
-            self.btn_print  = Button(bx + 3 * (bw + gap), by, bw, bh, "인쇄하기", C_PINK)
+            self.btn_print  = Button(bx + 2 * (bw + gap), by, bw, bh, "인쇄하기", C_PINK)
             self.btn_retake_selected = Button(
                 middle_button_x, 670, middle_button_w, 64, "선택 컷 다시 찍기", C_WHITE, C_DARK, radius=18,
                 border_color=C_LGRAY, border_width=2
@@ -728,10 +713,6 @@ class PhotoBooth:
         self.strip_path     = None
         self.strip_surface  = None
         self.thumb_surfaces = []
-        self.qr_surface     = None
-        self.qr_url         = ""
-        self.qr_share_id = None
-        self.strip_qr_eligible = False
         self._composing     = False
         self._compose_generation += 1
         self._print_done    = False
@@ -1913,7 +1894,6 @@ class PhotoBooth:
         review_common = [
             self.btn_review_home,
             self.btn_print,
-            self.btn_qr,
             self.btn_retake,
             self.btn_retake_selected,
             self.btn_copies_minus,
@@ -1949,7 +1929,6 @@ class PhotoBooth:
             "review": [
                 self.btn_review_home,
                 self.btn_print,
-                self.btn_qr,
                 self.btn_retake,
                 self.btn_retake_selected,
                 self.btn_copies_minus,
@@ -2008,13 +1987,6 @@ class PhotoBooth:
         if copies != self.print_copies:
             log.info(f"인쇄 매수 변경: {self.print_copies} → {copies}")
         self.print_copies = copies
-
-    def _return_to_review_from_qr(self):
-        if self.strip_path and self.strip_path.exists() and len(self.captured_raw_bgr) == PHOTO_COUNT:
-            self._set_state(St.REVIEW)
-        else:
-            self._set_state(St.IDLE)
-            self._reset_session()
 
     def _photo_files(self):
         if not PHOTOS_DIR.exists():
@@ -2194,13 +2166,12 @@ class PhotoBooth:
             f"{camera_health['status']} · {age_text} · "
             f"재연결 {camera_health['reconnects']}회"
         )
-        qr_text = f"QR 서버: http://{get_local_ip()}:{QR_SERVER_PORT}"
         stats = booth_stats.summary()
         today = stats["today"]
         total_stats = stats["total"]
         stats_text = (
             f"오늘 촬영 {today['sessions']}회 · 인쇄 {today['print_success']}회 "
-            f"(실패 {today['print_failure']}회) · QR {today['qr_downloads']}회 / "
+            f"(실패 {today['print_failure']}회) / "
             f"전체 촬영 {total_stats['sessions']}회"
         )
         if AI_ENABLED:
@@ -2208,7 +2179,6 @@ class PhotoBooth:
         self.status_lines = [
             ("카메라", camera_text, camera_health["ok"]),
             ("프린터", printer_text or PRINTER_NAME, printer_ok),
-            ("QR", qr_text, self.qr_server.is_running),
             ("저장공간", f"여유 {free // (1024 ** 3)}GB / 전체 {total // (1024 ** 3)}GB", free > 1024 ** 3),
             ("사진 폴더", f"{photos_count}개 JPG 저장됨", True),
             ("오늘 운영", stats_text, True),
@@ -2308,10 +2278,6 @@ class PhotoBooth:
         self.thumb_surfaces = []
         self.strip_surface = None
         self.strip_path = None
-        self.qr_surface = None
-        self.qr_url = ""
-        self.qr_share_id = None
-        self.strip_qr_eligible = False
 
     def _recompose_current_session(self):
         if len(self.captured_raw_bgr) != PHOTO_COUNT or self._composing:
@@ -2368,10 +2334,6 @@ class PhotoBooth:
             self.thumb_surfaces = []
             self.strip_surface = None
             self.strip_path = None
-            self.qr_surface = None
-            self.qr_url = ""
-            self.qr_share_id = None
-            self.strip_qr_eligible = False
             self._compose_generation += 1
             self.retake_index = None
             log.info(f"{idx + 1}번 컷 재촬영 완료")
@@ -2406,7 +2368,6 @@ class PhotoBooth:
         print_layout = self.selected_print_layout
         preview_height = self.id_preview_area.h if id_mode else self._print_preview_target_h()
         capture_date = self.capture_date
-        qr_eligible = self._qr_has_ai_results()
 
         def _work():
             try:
@@ -2433,7 +2394,6 @@ class PhotoBooth:
                 if generation == self._compose_generation:
                     self.strip_path = strip_path
                     self.strip_surface = strip_surface
-                    self.strip_qr_eligible = qr_eligible
                     if not self.session_counted:
                         booth_stats.increment("sessions")
                         self.session_counted = True
@@ -2502,43 +2462,6 @@ class PhotoBooth:
                 self._set_review_notice("인쇄에 실패했어요. 프린터와 인쇄 대기열을 확인해 주세요.", 6.0)
 
     # ─────────────────────────────────────────────────
-    #  QR
-    # ─────────────────────────────────────────────────
-    def _qr_has_ai_results(self) -> bool:
-        return (
-            self.session_mode == "ai"
-            and len(self.ai_results) == PHOTO_COUNT
-            and all(result is not None for result in self.ai_results)
-            and not any(self.ai_use_original)
-        )
-
-    def _start_qr(self):
-        if not self.strip_path or not self.strip_path.exists():
-            log.error("스트립 파일 없음 - 합성 완료 전에 QR 요청됨")
-            self._set_review_notice("사진 합성이 끝난 뒤 QR을 만들 수 있습니다.")
-            return
-        if not self.strip_qr_eligible or not self._qr_has_ai_results():
-            self._set_review_notice("QR은 네 컷이 모두 AI로 변환된 결과만 저장할 수 있어요.", 5.0)
-            return
-        if not self.qr_server.is_running:
-            self.qr_server.start()
-        if not self.qr_server.is_running:
-            log.error("QR 서버가 실행 중이 아니어서 QR 화면을 열 수 없습니다")
-            self._set_review_notice("QR 서버를 시작하지 못했습니다. 운영 점검을 확인해 주세요.", 5.0)
-            return
-        try:
-            if self.qr_share_id is None:
-                self.qr_share_id = self.qr_server.publish_final_photo(self.strip_path)
-            surf, url = self.qr_server.make_qr_surface(self.qr_share_id)
-        except OSError:
-            log.exception("QR용 최종 이미지 저장 실패")
-            self._set_review_notice("QR 사진을 저장하지 못했습니다. 저장 공간을 확인하세요.", 5.0)
-            return
-        self.qr_surface = surf
-        self.qr_url     = url
-        booth_stats.increment("qr_shown")
-        self._set_state(St.QR_SHOW)
-
     # ═══════════════════════════════════════════════
     #  이벤트 처리
     # ═══════════════════════════════════════════════
@@ -2577,8 +2500,6 @@ class PhotoBooth:
                         self._set_state(St.STATUS)
                     elif event.key in (pygame.K_a, pygame.K_RETURN, pygame.K_SPACE):
                         self._open_concept_select()
-                elif self.state == St.QR_SHOW:
-                    self._return_to_review_from_qr()
                 elif self.state == St.STATUS:
                     self._set_state(St.IDLE)
 
@@ -2616,7 +2537,7 @@ class PhotoBooth:
             self.btn_consent_no.update(mpos, mpressed)
             self.btn_consent_yes.update(mpos, mpressed)
         elif self.state == St.REVIEW:
-            for btn in (self.btn_review_home, self.btn_print, self.btn_qr, self.btn_retake, self.btn_retake_selected,
+            for btn in (self.btn_review_home, self.btn_print, self.btn_retake, self.btn_retake_selected,
                         self.btn_ai_toggle, self.btn_ai_regen):
                 btn.update(mpos, mpressed)
             for _, btn in self.review_frame_buttons:
@@ -2722,11 +2643,6 @@ class PhotoBooth:
                 if not self._can_start_printing():
                     return
                 self._start_printing()
-            elif self.btn_qr.hit(pos):
-                if self._composing:
-                    self._set_review_notice("사진 합성 중입니다. 잠시 후 다시 눌러 주세요.")
-                    return
-                self._start_qr()
             elif self.btn_retake_selected.hit(pos):
                 if self._composing:
                     self._set_review_notice("사진 합성 중입니다. 잠시 후 다시 눌러 주세요.")
@@ -2735,8 +2651,6 @@ class PhotoBooth:
             elif self.btn_retake.hit(pos):
                 self._begin_countdown(new_session=True)
 
-        elif self.state == St.QR_SHOW:
-            self._return_to_review_from_qr()
 
         elif self.state == St.PRINTING and self._print_done:
             self._finish_print_result()
@@ -3097,14 +3011,12 @@ class PhotoBooth:
                   max_width=self.btn_copies_plus.rect.left - self.btn_copies_minus.rect.right - 12)
 
         self.btn_retake.set_style(C_WHITE, C_PINK, border_color=C_PINK, border_width=2)
-        self.btn_qr.set_style(C_WHITE, C_DARK if self.strip_qr_eligible and self._qr_has_ai_results() else C_GRAY,
-                              border_color=C_LGRAY, border_width=2)
         self.btn_print.set_style(C_PINK, C_WHITE, border_width=0)
-        for btn in (self.btn_review_home, self.btn_retake, self.btn_qr, self.btn_print):
+        for btn in (self.btn_review_home, self.btn_retake, self.btn_print):
             btn.draw(self.screen, section_font)
 
         if self._composing:
-            for btn in (self.btn_print, self.btn_qr):
+            for btn in (self.btn_print,):
                 dim = pygame.Surface(
                     (btn.rect.width, btn.rect.height),
                     pygame.SRCALPHA)
@@ -3225,14 +3137,12 @@ class PhotoBooth:
                   panel_center_x, self.btn_copies_minus.rect.centery, anchor="center")
 
         # ── 하단 버튼 ──────────────────────────────────
-        self.btn_qr.set_style(C_WHITE, C_DARK if self.strip_qr_eligible and self._qr_has_ai_results() else C_GRAY,
-                              border_color=C_LGRAY, border_width=2)
-        for btn in (self.btn_review_home, self.btn_retake, self.btn_qr, self.btn_print):
+        for btn in (self.btn_review_home, self.btn_retake, self.btn_print):
             btn.draw(self.screen, self.f_medium)
 
         # 합성 중 출력/공유/재촬영 버튼 딤처리
         if self._composing:
-            for btn in (self.btn_print, self.btn_qr, self.btn_retake_selected):
+            for btn in (self.btn_print, self.btn_retake_selected):
                 dim = pygame.Surface(
                     (btn.rect.width, btn.rect.height),
                     pygame.SRCALPHA)
@@ -3278,13 +3188,13 @@ class PhotoBooth:
         if compact:
             draw_text(self.screen, "운영 점검", self.f_big, C_PINK,
                       SCREEN_W // 2, 34, anchor="center", max_width=SCREEN_W - 80)
-            draw_text(self.screen, "카메라 · 프린터 · QR · 저장공간 · AI 상태",
+            draw_text(self.screen, "카메라 · 프린터 · 저장공간 · AI 상태",
                       self.f_tiny, C_GRAY, SCREEN_W // 2, 72, anchor="center",
                       max_width=SCREEN_W - 80)
         else:
             draw_text(self.screen, "운영 점검", self.f_big, C_PINK,
                       SCREEN_W // 2, 90, anchor="center", max_width=900)
-            draw_text(self.screen, "카메라 · 프린터 · QR · 저장공간 · AI 상태",
+            draw_text(self.screen, "카메라 · 프린터 · 저장공간 · AI 상태",
                       self.f_medium, C_GRAY, SCREEN_W // 2, 170, anchor="center",
                       max_width=1000)
 
@@ -3382,59 +3292,7 @@ class PhotoBooth:
                 self._finish_print_result()
 
     # ═══════════════════════════════════════════════
-    #  QR_SHOW 렌더링
-    # ═══════════════════════════════════════════════
-    def _draw_qr(self):
-        self.screen.fill(C_BG)
-        elapsed = time.time() - self.state_time
-        remain  = max(0, QR_SHOW_TIMEOUT - int(elapsed))
-
-        draw_text(self.screen, "QR 코드로 사진 받기", self.f_large, C_PINK,
-                  SCREEN_W // 2, 50, anchor="center", max_width=900)
-
-        if self.qr_surface:
-            qr_surf = self.qr_surface
-            qw, qh = qr_surf.get_size()
-            max_qr = min(SCREEN_W - 160, SCREEN_H - 320, 420)
-            if self.compact_ui:
-                max_qr = min(SCREEN_W - 180, SCREEN_H - 280, 320)
-            if max_qr > 0 and (qw > max_qr or qh > max_qr):
-                scale = min(max_qr / qw, max_qr / qh)
-                qr_surf = pygame.transform.smoothscale(
-                    qr_surf,
-                    (max(1, int(qw * scale)), max(1, int(qh * scale))),
-                )
-                qw, qh = qr_surf.get_size()
-            qx = SCREEN_W // 2 - qw // 2
-            qy = 110 if self.compact_ui else 100
-            draw_rrect(self.screen, C_WHITE,
-                        (qx - 24, qy - 24, qw + 48, qh + 48), radius=24)
-            self.screen.blit(qr_surf, (qx, qy))
-
-            # 안내문
-            dy = qy + qh + 50
-            draw_text(self.screen,
-                      "같은 WiFi에 연결된 스마트폰으로 스캔하세요",
-                      self.f_medium, C_DARK,
-                      SCREEN_W // 2, dy, anchor="center", max_width=1200)
-            dy += 44
-            draw_text(self.screen, "미리보기 화면에서 사진 다운로드 버튼을 누르세요",
-                      self.f_small, C_DARK,
-                      SCREEN_W // 2, dy, anchor="center", max_width=1200)
-            dy += 34
-            draw_text(self.screen, self.qr_url, self.f_small, C_GRAY,
-                      SCREEN_W // 2, dy, anchor="center", max_width=1500)
-            dy += 36
-            draw_text(self.screen,
-                      f"화면을 터치하면 사진 확인으로 돌아갑니다 · {remain}초 후 자동 복귀",
-                      self.f_small, C_GRAY,
-                      SCREEN_W // 2, dy, anchor="center", max_width=1200)
-
-        if elapsed >= QR_SHOW_TIMEOUT:
-            self._return_to_review_from_qr()
-
-    # ═══════════════════════════════════════════════
-    #  메인 루프
+        #  메인 루프
     # ═══════════════════════════════════════════════
     def run(self):
         prev_time = time.time()
@@ -3488,8 +3346,6 @@ class PhotoBooth:
             elif self.state == St.PRINTING:
                 self._draw_printing()
 
-            elif self.state == St.QR_SHOW:
-                self._draw_qr()
 
             elif self.state == St.STATUS:
                 self._draw_status()
@@ -3502,7 +3358,6 @@ class PhotoBooth:
         if self.ai_manager is not None:
             self.ai_manager.shutdown()
         self.camera.stop()
-        self.qr_server.stop()
         pygame.quit()
         log.info("포토부스 종료")
 
@@ -3534,8 +3389,6 @@ def main():
                         help="세로 촬영 시 카메라 회전 방향")
     parser.add_argument("--printer",
                         help="CUPS 프린터 이름 예: CP1500")
-    parser.add_argument("--qr-port", type=int,
-                        help="QR 다운로드 서버 포트")
     parser.add_argument("--no-audio", action="store_true",
                         help="효과음 없이 실행")
     ai_group = parser.add_mutually_exclusive_group()
@@ -3564,8 +3417,6 @@ def main():
         _set_runtime_value("PORTRAIT_ROTATION", args.portrait_rotation)
     if args.printer:
         _set_runtime_value("PRINTER_NAME", args.printer)
-    if args.qr_port is not None:
-        _set_runtime_value("QR_SERVER_PORT", args.qr_port)
     if args.no_audio:
         _set_runtime_value("AUDIO_ENABLED", False)
     if args.ai_mock:

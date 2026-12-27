@@ -7,7 +7,6 @@ import argparse
 import importlib
 import os
 import shutil
-import socket
 import subprocess
 import sys
 
@@ -123,18 +122,6 @@ def check_printer() -> bool:
     return False
 
 
-def check_qr_port() -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            sock.bind(("", cfg.QR_SERVER_PORT))
-            _ok(f"QR 포트 사용 가능: {cfg.QR_SERVER_PORT}")
-            return True
-        except OSError as e:
-            _warn(f"QR 포트가 이미 사용 중입니다: {cfg.QR_SERVER_PORT} ({e})")
-            return False
-
-
 def check_storage() -> bool:
     total, _used, free = shutil.disk_usage(cfg.BASE_DIR)
     free_gb = free / (1024 ** 3)
@@ -156,8 +143,7 @@ def check_stats() -> bool:
     _ok(
         "운영 통계: "
         f"오늘 촬영 {today['sessions']}회, "
-        f"인쇄 성공 {today['print_success']}회, "
-        f"QR 다운로드 {today['qr_downloads']}회"
+        f"인쇄 성공 {today['print_success']}회"
     )
     return True
 
@@ -268,7 +254,6 @@ def main() -> int:
         check_display(),
         check_camera(),
         check_printer(),
-        check_qr_port(),
         check_storage(),
         check_stats(),
         check_ai(live=args.ai_live),
