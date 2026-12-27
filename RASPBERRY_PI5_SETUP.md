@@ -162,7 +162,7 @@ cp "$(xdg-user-dir DESKTOP)/포토부스 실행.desktop" ~/.config/autostart/pho
 | 사진 보관 | 인화 파일과 키링 선택용 사진은 `photos/`에 저장됩니다. `PHOTOBOOTH_PHOTO_RETENTION_DAYS`, `PHOTOBOOTH_MAX_STORED_PHOTOS`, `PHOTOBOOTH_MIN_FREE_GB`로 정리 기준을 정합니다. |
 | AI 이미지 생성 점검 | `venv/bin/python doctor.py --ai-live`는 실제 변환 한 장을 요청하며 크레딧을 사용합니다. |
 
-세종대 행사에서는 사용할 로고 PNG를 Pi의 `~/photobooth/assets/branding/sejong.png`에 복사하고 `.env`를 다음처럼 설정하세요. 경로는 프로젝트 폴더 기준이며 절대 경로도 사용할 수 있습니다.
+세종대 행사에서는 저장소에 포함된 [세종대학교 공식 국문 시그니처](https://pr.sejong.ac.kr/news/promotion/basic-element.do)를 사용하도록 `.env`를 다음처럼 설정하세요. 경로는 프로젝트 폴더 기준이며 절대 경로도 사용할 수 있습니다.
 
 ```dotenv
 PHOTOBOOTH_BRAND_LOGO=assets/branding/sejong.png
